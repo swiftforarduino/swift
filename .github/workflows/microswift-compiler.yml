@@ -24,8 +24,11 @@ env:
   # DEVELOPER_DIR: /Applications/Xcode-15.0.1.app/Contents/Developer
   DEPLOYMENT_LOCAL_SUBDIR: swift-6.5
   DEPLOYMENT_ZIP: swift-6.5.zip
-  SOURCEKITD_FRAMEWORK_DIR: sourcekitd
-  SOURCEKITD_FRAMEWORK_ZIP: sourcekitd.zip
+  TOOLCHAIN_DIR: toolchain
+  TOOLCHAIN_ZIP: toolchain.zip
+  SOURCEKIT_DIR: sourcekit
+  SOURCEKIT_ZIP: sourcekit.zip
+  SOURCEKIT_EXCLUDES: sourcekit-staging-excludes.txt
   # choices here are (nothing), release-debuginfo, release, debug, R, D
   # note that (nothing) is the same as release-debuginfo and R is the same as release and D is the same as debug
   # note that debug only implies --debug-swift because debug llvm is so costly and rarely useful
@@ -179,15 +182,37 @@ jobs:
         zip --symlinks -r ${DEPLOYMENT_ZIP} ${DEPLOYMENT_LOCAL_SUBDIR}/
 
 
-    - name: Stage Sourcekitd
+    - name: Stage Toolchain
       if: ${{ github.event_name != 'pull_request' }}
       continue-on-error: true
       run: |
-        rm -rf ${COMPILER_OUTPUT_ROOT}/${SOURCEKITD_FRAMEWORK_DIR} -rf ${COMPILER_OUTPUT_ROOT}/${SOURCEKITD_FRAMEWORK_ZIP}
-        mkdir -p ${COMPILER_OUTPUT_ROOT}/${SOURCEKITD_FRAMEWORK_DIR}
-        cp -fa ${BUILT_TOOLCHAIN_SUBDIR}/usr ${COMPILER_OUTPUT_ROOT}/${SOURCEKITD_FRAMEWORK_DIR}/
+        rm -rf ${COMPILER_OUTPUT_ROOT}/${TOOLCHAIN_DIR} ${COMPILER_OUTPUT_ROOT}/${TOOLCHAIN_ZIP}
+        mkdir -p ${COMPILER_OUTPUT_ROOT}/${TOOLCHAIN_DIR}
+        cp -fa ${BUILT_TOOLCHAIN_SUBDIR}/usr ${COMPILER_OUTPUT_ROOT}/${TOOLCHAIN_DIR}/
         cd ${COMPILER_OUTPUT_ROOT}
-        zip --symlinks -r ${SOURCEKITD_FRAMEWORK_ZIP} ${SOURCEKITD_FRAMEWORK_DIR}/
+        zip --symlinks -r ${TOOLCHAIN_ZIP} ${TOOLCHAIN_DIR}/
+
+
+    # A cut-down copy of the toolchain with just enough to run sourcekitdInProc, sourcekit-lsp,
+    # swiftpm and swift-testing for embedded development.
+    - name: Stage Sourcekit LSP
+      if: ${{ github.event_name != 'pull_request' }}
+      continue-on-error: true
+      run: |
+        rm -rf ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_DIR} ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_ZIP}
+        mkdir -p ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_DIR}/usr
+        # What is left out of the staged toolchain is listed in sourcekit-staging-excludes.txt
+        rsync -a --exclude-from=swift/${SOURCEKIT_EXCLUDES} \
+          ${BUILT_TOOLCHAIN_SUBDIR}/usr/ ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_DIR}/usr/
+        # Fail early if the cut-down layout is missing anything it is meant to provide.
+        for f in bin/sourcekit-lsp bin/swift-frontend bin/swift-package \
+                 lib/sourcekitdInProc.framework lib/swift/embedded/Swift.swiftmodule \
+                 lib/swift/embedded/avr-none-none-elf lib/swift/macosx/testing
+        do
+          [[ -e ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_DIR}/usr/$f ]] || { echo "MISSING from sourcekit staging: $f"; exit 1; }
+        done
+        cd ${COMPILER_OUTPUT_ROOT}
+        zip --symlinks -r ${SOURCEKIT_ZIP} ${SOURCEKIT_DIR}/
 
 
     - name: Deploy
@@ -197,9 +222,15 @@ jobs:
         scp -v ${COMPILER_OUTPUT_ROOT}/${DEPLOYMENT_ZIP} ${UPLOAD_USERNAME}${UPLOAD_SERVER}:${UPLOAD_PATH}    
 
 
-    - name: Deploy Sourcekitd
+    - name: Deploy Toolchain
       if: ${{ github.event_name != 'pull_request' }}
       continue-on-error: true
       run: |
-        scp -v ${COMPILER_OUTPUT_ROOT}/${SOURCEKITD_FRAMEWORK_ZIP} ${UPLOAD_USERNAME}${UPLOAD_SERVER}:${UPLOAD_PATH}   
+        scp -v ${COMPILER_OUTPUT_ROOT}/${TOOLCHAIN_ZIP} ${UPLOAD_USERNAME}${UPLOAD_SERVER}:${UPLOAD_PATH}
 
+
+    - name: Deploy Sourcekit LSP
+      if: ${{ github.event_name != 'pull_request' }}
+      continue-on-error: true
+      run: |
+        scp -v ${COMPILER_OUTPUT_ROOT}/${SOURCEKIT_ZIP} ${UPLOAD_USERNAME}${UPLOAD_SERVER}:${UPLOAD_PATH}
