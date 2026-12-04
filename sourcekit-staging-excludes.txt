@@ -1,0 +1,30 @@
+# rsync exclude patterns for the "Stage Sourcekit LSP" step in
+# .github/workflows/microswift-compiler.yml. Paths are relative to the toolchain's usr/ directory and
+# a leading slash anchors a pattern to its root. Used as:
+#   rsync -a --exclude-from=swift/sourcekit-staging-excludes.txt <built>/usr/ <staged>/usr/
+
+# Tools not needed by sourcekitdInProc, sourcekit-lsp, swiftpm or swift-testing
+/bin/swift-remoteast-test
+/bin/lldb-moduleimport-test
+/bin/swift-refactor
+/bin/swift-plugin-server
+/bin/swift-function-caller-generator
+/bin/swift-scan-test
+
+# Static stdlib, and the host libraries (SwiftSyntax, plugins, and lib_InternalSwiftScan.dylib)
+/lib/swift_static
+/lib/swift/host
+
+# Embedded: keep only the bare metal targets (avr, riscv, armv6m-none-none-eabi etc).
+# Each pattern appears twice: once for the per-target directories directly under embedded/, and
+# once for the per-target files inside the *.swiftmodule directories.
+/lib/swift/embedded/*-apple-*
+/lib/swift/embedded/*/*-apple-*
+/lib/swift/embedded/i686-*
+/lib/swift/embedded/*/i686-*
+/lib/swift/embedded/x86_64-*
+/lib/swift/embedded/*/x86_64-*
+/lib/swift/embedded/aarch64-*
+/lib/swift/embedded/*/aarch64-*
+/lib/swift/embedded/wasm*
+/lib/swift/embedded/*/wasm*
